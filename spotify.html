@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#06070A">
+<link rel="icon" href="favicon.png">
+<title>JARVIS · Spotify</title>
+<style>
+body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;box-sizing:border-box;background:#06070A radial-gradient(70% 50% at 50% 0%,rgba(255,42,61,.18),transparent 70%);color:#F1F2F5;font:400 15px/1.5 system-ui,sans-serif;text-align:center}
+main{max-width:380px;display:grid;gap:14px}
+h1{margin:0;font-size:20px;letter-spacing:.06em;text-transform:uppercase}
+p{margin:0;color:#AAB0BD}
+button,a{min-height:48px;display:grid;place-items:center;border:0;border-radius:12px;background:#FF2A3D;color:#fff;font:700 15px/1 system-ui,sans-serif;text-decoration:none;cursor:pointer}
+a{background:none;border:1px solid #323847}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <h1>Spotify sign-in</h1>
+  <p id="t">Returning to JARVIS…</p>
+  <button type="button" id="copy" hidden>Copy sign-in link</button>
+  <a href="./" id="home" hidden>Open JARVIS</a>
+</main>
+<script>
+/* Redirect page for Spotify (PKCE). It hands the one-time code to the hub; it holds no secret. */
+(function () {
+  var q = new URLSearchParams(location.search), full = location.href, pending = null;
+  var code = q.get('code'), state = q.get('state'), error = q.get('error');
+  try { pending = JSON.parse(localStorage.getItem('bh.spotify.pending')); } catch (e) {}
+  history.replaceState(null, '', location.pathname);
+  if (!code && !error) return location.replace('./');
+  if (pending && pending.state === state) {
+    try { localStorage.setItem('bh.spotify.cb', JSON.stringify({ code: code, state: state, error: error })); } catch (e) {}
+    return location.replace('./');
+  }
+  /* Opened somewhere other than where the sign-in started (can happen with the iPhone home-screen app). */
+  var t = document.getElementById('t'), b = document.getElementById('copy');
+  t.textContent = 'This opened in a different browser from the one you started in. Copy the link, go back to JARVIS, and paste it into the Now Playing panel.';
+  b.hidden = false; document.getElementById('home').hidden = false;
+  b.addEventListener('click', function () {
+    navigator.clipboard.writeText(full).then(function () { b.textContent = 'Copied'; }, function () { t.textContent = full; t.style.wordBreak = 'break-all'; t.style.userSelect = 'all'; });
+  });
+})();
+</script>
+</body>
+</html>
