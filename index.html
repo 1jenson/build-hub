@@ -2,6 +2,7 @@
 <html lang="en-GB" data-theme="dark">
 <head>
 <meta charset="utf-8">
+<script>/* Siri and widget links: ?jarvis=… or ?say=… open the JARVIS page */if(/[?&](jarvis|say)=/.test(location.search))location.replace('jarvis.html'+location.search);</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>JARVIS</title>
 <meta name="robots" content="noindex">
@@ -1377,6 +1378,7 @@ html.bh-locked{overflow:hidden}html.bh-locked body>*:not(#bh-lock){visibility:hi
   <button class="tb" id="openPal" aria-label="Search everything"><svg viewBox="0 0 24 24"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4"/></svg><span class="lbl">Search everything</span><kbd id="kbdHint">⌘K</kbd></button>
   <div class="wx"><b id="wxT">11° · showers from 1pm</b><span id="dayP">Day 0%</span></div>
   <button class="tb" id="openBrief" aria-label="Open the voice narrator"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span class="lbl">Brief</span></button>
+  <a class="tb" id="jvLink" href="jarvis.html" style="color:inherit;text-decoration:none" aria-label="Open JARVIS: your day, body and businesses" title="JARVIS life OS"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span class="lbl">Life OS</span></a>
   <button class="tb ic" id="arrBtn" aria-pressed="false" aria-label="Arrange panels" title="Arrange panels"><svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z"/></svg></button>
   <button class="tb ic" id="wallBtn" aria-label="Wall display mode" title="Wall display"><svg viewBox="0 0 24 24"><path d="M3 5h18v11H3zM8 20h8M12 16v4"/></svg></button>
   <button class="tb ic" id="sfxBtn" aria-pressed="false" aria-label="Sound effects" title="Sound effects"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="on" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/><path class="off" d="M16 9l5 6M21 9l-5 6"/></svg></button>
