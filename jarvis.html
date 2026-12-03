@@ -532,6 +532,7 @@ html,body{margin:0;background:#05060c}body{overscroll-behavior-y:none}
 })();
 </script>
 <script src="jarvis-rt.js"></script>
+<script src="jarvis-biz.js"></script>
 <script>if('serviceWorker' in navigator)addEventListener('load',function(){navigator.serviceWorker.register('sw.js')});</script>
 </head>
 <body>
@@ -1522,7 +1523,7 @@ const CAP = { inside: !!(window.claude && window.claude.use), ready: false, samp
 const cap1 = s => s.charAt(0).toUpperCase() + s.slice(1);
 const DKEYS = ['ap', 'todos', 'shop', 'ppl', 'adm', 'yes', 'd', 'lg', 'jl', 'me'];
 function doIt(label, fn) { const snap = {}; DKEYS.forEach(k => { snap[k] = HOME.state[k]; }); fn(HOME.state); A.set({ undo: { label, snap } }); dlog(label); return label; }
-function undo() { if (!A.undo) return 'There is nothing to undo.'; const l = A.undo.label; HOME.setState(A.undo.snap); A.set({ undo: null }); return 'Undone.'; }
+function undo() { if (!A.undo) return 'There is nothing to undo.'; if (A.undo.fn) { const f = A.undo.fn; A.set({ undo: null }); f(); return 'Undone.'; } const l = A.undo.label; HOME.setState(A.undo.snap); A.set({ undo: null }); return 'Undone.'; }
 const norm = s => s.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 function findIn(list, name, key) { const n = norm(name), w = n.split(' ').filter(x => x.length > 2); let best = -1, bs = 0; list.forEach((x, i) => { const t = norm(x[key || 't'] || ''); let sc = t === n ? 99 : t.includes(n) && n ? 50 : w.filter(y => t.split(' ').some(z => z.startsWith(y.replace(/s$/, '')))).length; if (sc > bs) { bs = sc; best = i; } }); return best; }
 const HABN = ['Train or walk', '140 g protein', '8,000 steps', 'Drink water', 'Read', JL.q0, 'Bed by 23:00'];
@@ -1608,6 +1609,7 @@ function local(t) {
   if (A.pending) { if (/^(yes|yeah|yep|yup|do it|go ahead|save it|sure|ok|okay)\b/.test(l)) { answer(true); return true; } if (/^(no|nope|leave it|cancel|don.?t)\b/.test(l)) { answer(false); return true; } }
   if (/^(stop|quiet|shush|be quiet|enough)$/.test(l)) { stopSpeak(); A.set({ said: 'Quiet.', phase: 'idle' }); return true; }
   if (/^undo\b/.test(l)) return undo();
+  { const r = window.JBIZ && JBIZ.local(l, t); if (r) return r; }
   if (/\b(brief me|briefing|what.?s my day|run me through|how.?s my day|what have i got)\b/.test(l)) return brief();
   if (/^(what time is it|what.?s the time|time)$/.test(l)) return 'It is ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + '.';
   { const r = dayLocal(l); if (r) return r; }
@@ -2016,7 +2018,7 @@ function asks() {
 /* ---- the Business page ---- */
 class BizPage extends HLive {
   render() {
-    const G = BIZ.g; if (!G.length) return html`<div class="pgx">${bizNone('', 'Businesses')}</div>`;
+    const G = BIZ.g; if (!G.length) return html`<div class="pgx">${bizNone('', 'Businesses')}<div class="g" style="margin-top:12px">${window.JBIZ ? JBIZ.panel('c12 p12') : null}</div></div>`;
     const g = G[BIZ.sel] || G[0], n = G.indexOf(g), x = nextOf(g), s = HOME.state, v = HOME.vv || {}, days = [6, 5, 4, 3, 2, 1, 0].map(d => dk(addDays(today(), -d))), L = k => open_(g, [k]);
     const need = lgc('need', 2500), price = lgc('price', 300), ideas = s.me.map((m, i) => [m, i]).filter(m => m[0].d === 'idea');
     const col = (t, ks, e) => { const l = g.it.filter(i => ks.includes(i.k) && (!bdone(i) || this.all)); return html`<div class="kb"><div class="row sb"><b>${t}</b><span class="n s">${l.filter(i => !bdone(i)).length}</span></div><div class="kbl">${l.map(i => ItemRow(g, i))}${l.length ? null : html`<p class="s">${e}</p>`}</div></div>`; };
@@ -2033,9 +2035,9 @@ class BizPage extends HLive {
       <section class="p ar a1 c4 p6"><h2 class="t">Evenings you put in</h2><div class="evs">${days.map(d => { const b = lgv('b', d), on = b && G[b - 1]; return html`<span class=${'ev ar a' + (on ? [1, 0, 3, 2][(b - 1) % 4] : 6) + (on ? ' on' : '')} title=${on ? on.n : 'None'}>${'SMTWTFS'[dParse(d).getDay()]}<b>${on ? on.n.slice(0, 2) : '–'}</b></span>`; })}</div><p class="m">${days.filter(d => lgv('b', d)).length} of the last 7 evenings given to a business.</p></section>
       <section class="p ar a2 c4 p6"><h2 class="t">Scoreboard</h2>${G.map(y => { const t = y.it.length || 1, dn = y.it.filter(bdone).length; return html`<div class="col" style="gap:4px"><div class="row sb"><span>${y.n}</span><span class="s">${dn} done here, ${waitN(y)} waiting</span></div><div class="bar"><i style=${{ width: dn / t * 100 + '%', background: 'var(--acc)' }}></i></div></div>`; })}</section>
       <section class="p ar a4 c4 p12"><h2 class="t">Night Shift</h2>${BIZ.night ? html`<p class="m">${BIZ.night.s}</p>${BIZ.night.it.map(t => html`<div class="row" style="gap:8px;align-items:baseline"><i class="hx"></i><span>${t}</span></div>`)}` : html`<p class="m">No report copied over.</p>`}</section>
-      <section class="p ar a4 c6 p12"><div class="row sb"><h2 class="t">Idea lab</h2><span class="m">${ideas.length}</span></div>${ideas.map(([m, i]) => MeRow(m, i))}<${AddMe} d="idea" ph="Add an idea for any business"/></section>
       <section class="p ar a2 c6 p12"><h2 class="t">Enough to go full time</h2>${[['need', 'You need a month', 500, 8000, 100, need, '£'], ['price', 'One client pays a month', 50, 2000, 10, price, '£']].map(([k, t, a, b, st, val, u]) => html`<div><div class="row sb"><span class="m">${t}</span><b class="n" style="font-size:22px">${u}${val.toLocaleString('en-GB')}</b></div><input type="range" min=${a} max=${b} step=${st} value=${val} aria-label=${t} onInput=${e => lgset({ ['cfg-' + k]: +e.target.value })}/></div>`)}<p><b class="n" style="font-size:26px">${Math.ceil(need / price)}</b> clients at that price. Your own numbers, not a forecast.</p></section>
-      ${NC('Content run', 'No social accounts are linked, so there is nothing to count.', 'Ask me for post ideas and Claude will write them.', 'c6 p6', 'a3')}${NC('Invoices', 'No invoicing app is linked.', 'Ask me to draft an invoice chaser and it waits for your yes.', 'c6 p6', 'a2')}
+      ${NC('Invoices', 'No invoicing app is linked.', 'Ask me to draft an invoice chaser and it waits for your yes.', 'c6 p6', 'a2')}
+      ${window.JBIZ ? JBIZ.panel('c12 p12') : null}
     </div></div>`;
   }
 }
@@ -2517,7 +2519,7 @@ class App extends HomeBase {
     if (this.tab === 'today') return html`<div class="brd"><div class="top3">${S.theday(v, '')}</div><div class="bd3">${c(S.rhythm(v, ''), S.bestuseofthenexthour(v, ''))}${c(S.nightlog(v, ''), S.jarvisonwatch(v, ''))}${c(S.mustdo(v, ''), S.quicktodos(v, ''), S.people(v, ''))}</div></div>`;
     if (this.tab === 'body') return html`<div class="bd3 brd3">${c(S.recovery(v, ''), S.headcheck(v, ''))}${c(S.musclemap(v, ''))}${c(S.thisweekatgym(v, ''))}</div>`;
     if (this.tab === 'fuel') return html`<div class="bd3">${c(S.fueltoday(v, ''), S.mealstoday(v, ''))}${c(S.shoppinglist(v, ''))}</div>`;
-    if (this.tab === 'money') return html`<div class="brd"><div class="top3">${S.ventures(v, '')}</div><div class="bd3">${c(S.money(v, ''))}${c(S.yourhours(v, ''))}</div></div>`;
+    if (this.tab === 'money') return html`<div class="brd"><div class="top3">${S.ventures(v, '')}</div><div class="bd3">${c(window.JBIZ ? JBIZ.panel('') : null)}${c(S.money(v, ''), S.yourhours(v, ''))}</div></div>`;
     return html`<div class="brd"><div class="top3">${S.rank(v, '')}</div><div class="bd3">${c(S.habits(v, ''), S.people(v, ''))}${c(S.newchapter(v, ''), S.lifeadmin(v, ''))}${c(S.skills(v, ''), S.oneyearatthispace(v, ''))}</div></div>`;
   }
   cockpit(v) {
@@ -2530,7 +2532,7 @@ class App extends HomeBase {
     <main class="mn ckm">
     <div class="cg" hidden=${pg !== 'home'}>
       ${this.tab === 'core' ? html`<div class="core2"><div class="col2">
-        ${S.bizmini(v, '')}${S.fueltoday(v, '')}
+        ${S.bizmini(v, '')}${window.JBIZ ? JBIZ.card('') : null}${S.fueltoday(v, '')}
         ${S.quicktodos(v, 'fx')}</div>
       <div class="cen">${this.stage(v, true)}${this.picker()}<${Strip} v=${v}/><div class="mini">
         <section class=${'p ar a' + v.sel}><div class="row sb"><h2 class="t">${v.dT}</h2></div><svg class="spk" viewBox="0 0 100 26" preserveAspectRatio="none" aria-hidden="true">${last(7).map(d => [0,1,2,3,4,5,6].filter(j => lgv('h' + j, d)).length / 7 * 80).map((h,i)=>html`<rect x=${i*14.6} y=${26-h*.3} width="11.6" height=${h*.3} fill=${i===6?'var(--acc)':'var(--dk2)'}/>`)}</svg><p>${v.dP}</p></section>
@@ -2570,7 +2572,7 @@ class App extends HomeBase {
         <${TalkPanel}/>
         ${S.waitingforyouryes(v, 'c4 p4')}${S.bestuseofthenexthour(v, 'c4 p4')}<${Jobs}/>
         ${S.theday(v, 'c12 p12')}
-        ${S.ventures(v, 'c12 p12')}
+        ${S.ventures(v, 'c12 p12')}${window.JBIZ ? JBIZ.card('c12 p12') : null}
         ${S.rhythm(v, 'c4 p4')}${S.nightlog(v, 'c4 p4')}${S.mustdo(v, 'c4 p4')}
         ${S.recovery(v, 'c4 p4')}<div class="st c4 p4">${S.fueltoday(v, 'grow')}${S.headcheck(v, 'grow')}</div><div class="st c4 p4">${S.quicktodos(v, '')}${S.jarvisonwatch(v, 'grow')}</div>
         ${S.money(v, 'c5 p5')}${S.habits(v, 'c7 p7')}
@@ -2587,7 +2589,7 @@ class App extends HomeBase {
 }
 const mountEl = document.getElementById('app'); mountEl.textContent = ''; mount(html`<${App}/>`, mountEl);
 startSync();
-window.JV = { A, CAP, say, reply, brief, dayb, sessTitle, hm, blockName, BIZ, bizPing, store, HOME: () => HOME };
+window.JV = { A, CAP, say, reply, brief, dayb, sessTitle, hm, blockName, BIZ, bizPing, bizFind, lgv, dk, findIn, store, HOME: () => HOME };
 setTimeout(() => window.JRT && JRT.ready(), 0);
 })();
 </script>

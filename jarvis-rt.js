@@ -232,8 +232,8 @@
   }
   function pushOff() { return curSub().then(function (s) { if (!s) return; return s.unsubscribe().then(function () { return sb.from('hub_push_subs').delete().eq('endpoint', s.endpoint); }); }); }
 
-  var KINDS = [['brief', 'Morning brief', 'When your day starts'], ['training', 'Training', '15 minutes before each session'], ['blocks', 'Every block', 'As each part of the day starts'], ['bedtime', 'Bedtime', 'Screens off, log the day']];
-  function prefs() { var r = rows.reminders && plain(rows.reminders.on) ? rows.reminders.on : null; return Object.assign({ brief: true, training: true, blocks: false, bedtime: true }, lsGet('jt.alerts') || {}, r || {}); }
+  var KINDS = [['brief', 'Morning brief', 'When your day starts'], ['training', 'Training', '15 minutes before each session'], ['blocks', 'Every block', 'As each part of the day starts'], ['bedtime', 'Bedtime', 'Screens off, log the day'], ['biz', 'Business', 'Follow-ups, 30-day test nudges, Monday and Friday ship']];
+  function prefs() { var r = rows.reminders && plain(rows.reminders.on) ? rows.reminders.on : null; return Object.assign({ brief: true, training: true, blocks: false, bedtime: true, biz: true }, lsGet('jt.alerts') || {}, r || {}); }
   function schedule(on) {
     var J = window.JV; if (!J) return [];
     var L = [], hm = J.hm, mins = function (h) { return Math.round(h * 60); };
@@ -247,6 +247,7 @@
         if (on.blocks && i > 0 && !gym && !bed) L.push({ d: wd, m: mins(b[0]), title: 'Now: ' + b[2], body: b[5] || 'Until ' + hm(b[1]), url: './jarvis.html?jarvis=next', tag: 'jv-block' });
       });
     }
+    if (window.JBIZ) try { L = L.concat(JBIZ.pushes(on)); } catch (e) { console.error(e); }
     return L;
   }
   function writeReminders() {
@@ -299,9 +300,49 @@
       if (act === 'next') return J.say('What’s next?');
       if (act === 'night') return J.say('Night log');
       if (act === 'water') return ask('Log a glass of water?', 'Drank a glass of water');
+      if (act === 'biz') { if (location.hash !== '#ventures') location.hash = 'ventures'; if (window.JBIZ) JBIZ.open('clients'); }
     });
   }
 
-  window.JRT = { schedule: schedule, alerts: alerts, toast: toast, ready: function () { urlActions(); if (uid) writeReminders(); }, signOut: function () { if (sb) sb.auth.signOut(); } };
+  /* ---------- side-business tools (jarvis-biz.js): hub price list, Night Shift items and report ---------- */
+  function prices() {
+    var out = [], P = hub.projects;
+    Object.keys(hub.items).forEach(function (k) {
+      var i = hub.items[k]; if (!i || i.kind !== 'note' || !/pric|fee/i.test(String(i.text || '')) || typeof i.detail !== 'string') return;
+      var from = (P[i.project] || {}).name || i.project || '';
+      i.detail.split(/\.\s+/).forEach(function (seg) {
+        var m = seg.match(/^\s*([^£]{0,60}?)\s*£\s?([\d,]+)(?:\s*(?:to|-|–)\s*£\s?([\d,]+))?\s*(once|one-off|\/mo|a month|per month)?/i);
+        if (!m) return; var n = m[1].replace(/[:,]+$/, '').trim(), v = +m[2].replace(/,/g, '');
+        if (!n || n.length < 2 || !v) return;
+        out.push({ n: n.slice(0, 40), v: v, mo: /mo|month/i.test(m[4] || ''), from: String(from).slice(0, 40) });
+      });
+    });
+    return out.slice(0, 40);
+  }
+  function night() {
+    var ks = Object.keys(hub.nights).sort(); var n = ks.length ? hub.nights[ks[ks.length - 1]] : null; if (!plain(n)) return null;
+    var t = function (y) { return typeof y === 'string' ? y : (y && (y.text || y.t)) || ''; };
+    return { date: String(n.date || ks[ks.length - 1]).slice(0, 10), status: String(n.status || ''), summary: String(n.summary || ''), built: Array.isArray(n.built) ? n.built.length : 0, needs: (Array.isArray(n.needs) ? n.needs : []).map(t).filter(Boolean).slice(0, 8) };
+  }
+  function projOf(gid) {
+    var G = rows.groups && Array.isArray(rows.groups.groups) ? rows.groups.groups : [];
+    var g = G.filter(function (x) { return plain(x) && x.id === gid; })[0];
+    if (g && Array.isArray(g.projects) && g.projects[0]) return g.projects[0];
+    return hub.projects[gid] ? gid : 'command-centre';
+  }
+  function addItem(text, gid) {
+    if (!uid) return Promise.reject(new Error('Sign in first.'));
+    var id = 'jv-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    var data = { kind: 'todo', text: String(text).slice(0, 200), detail: 'Added from JARVIS for Night Shift.', project: projOf(gid), waiting: false, done: false, src: 'jarvis', created: new Date().toISOString() };
+    return sb.from(T).insert({ owner: uid, col: 'items', id: id, data: data, updated_at: data.created }).then(function (r) { if (r.error) throw r.error; hub.items[id] = data; pushBiz(); return id; });
+  }
+  function delItem(id) { return sb.from(T).delete().eq('col', 'items').eq('id', id).then(function (r) { if (r.error) throw r.error; delete hub.items[id]; pushBiz(); }); }
+  function ours() { return Object.keys(hub.items).filter(function (k) { var i = hub.items[k]; return i && i.src === 'jarvis' && !i.done; }).map(function (k) { return { id: k, t: hub.items[k].text, at: hub.items[k].created }; }); }
+  var rwT = null;
+  function rewrite() { clearTimeout(rwT); rwT = setTimeout(writeReminders, 1500); }
+
+  window.JRT = { schedule: schedule, alerts: alerts, toast: toast, rewrite: rewrite, signedIn: function () { return !!uid; },
+    hub: { prices: prices, night: night, addItem: addItem, delItem: delItem, ours: ours },
+    ready: function () { urlActions(); if (uid) writeReminders(); }, signOut: function () { if (sb) sb.auth.signOut(); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
