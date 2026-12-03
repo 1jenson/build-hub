@@ -1,7 +1,7 @@
 // Build Hub service worker: network first, cached copy when offline.
-var C = 'bh-202612031200';
+var C = 'bh-202612031500';
 var CDN = /^https:\/\/(cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com|unpkg\.com)\//;
-self.addEventListener('install', function (e) { self.skipWaiting(); e.waitUntil(caches.open(C).then(function (c) { return c.addAll(['./', 'icon-192.png', 'jarvis.html', 'jarvis-rt.js', 'jarvis-biz.js']); })); });
+self.addEventListener('install', function (e) { self.skipWaiting(); e.waitUntil(caches.open(C).then(function (c) { return c.addAll(['./', 'icon-192.png', 'jarvis.html', 'jarvis-rt.js', 'jarvis-biz.js', 'jarvis-tasks.js']); })); });
 self.addEventListener('activate', function (e) { e.waitUntil(caches.keys().then(function (k) { return Promise.all(k.filter(function (n) { return n !== C; }).map(function (n) { return caches.delete(n); })); }).then(function () { return self.clients.claim(); })); });
 self.addEventListener('fetch', function (e) {
   var r = e.request, u = new URL(r.url);

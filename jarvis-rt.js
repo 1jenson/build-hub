@@ -115,6 +115,48 @@
   }
   var bizDoc = { onSnapshot: function (cb, err) { bizW.push(cb); loadHub().catch(function (e) { if (err) err({ code: 'unavailable', message: e && e.message }); }); return function () { bizW = bizW.filter(function (x) { return x !== cb; }); }; } };
 
+  /* ---------- Mac tasks: rows in col "jobs", done by the jarvis-worker scheduled task on the Mac ---------- */
+  var jobs = {}, worker = null, jobW = [];
+  function jobPing() { jobW.forEach(function (cb) { try { cb(); } catch (e) { console.error(e); } }); }
+  function loadJobs() {
+    if (!uid) return Promise.resolve();
+    return Promise.all([
+      sb.from(T).select('id,data').eq('col', 'jobs').order('updated_at', { ascending: false }).limit(30),
+      sb.from(T).select('data').eq('col', 'settings').eq('id', 'worker').maybeSingle()
+    ]).then(function (rs) {
+      if (rs[0].error) throw rs[0].error;
+      jobs = {}; (rs[0].data || []).forEach(function (r) { if (plain(r.data)) jobs[r.id] = r.data; });
+      worker = rs[1] && rs[1].data && plain(rs[1].data.data) ? rs[1].data.data : null;
+      jobPing();
+    });
+  }
+  function jobList() {
+    return Object.keys(jobs).map(function (k) { var j = jobs[k]; return { id: k, text: String(j.text || ''), status: String(j.status || 'queued'), created: j.created || '', updated: j.updated || j.created || '', result: String(j.result || ''), proposal: String(j.proposal || ''), links: Array.isArray(j.links) ? j.links.slice(0, 8) : [], project: j.project || '' }; })
+      .sort(function (a, b) { return String(b.created).localeCompare(String(a.created)); });
+  }
+  function jobSet(id, patch) {
+    var j = jobs[id]; if (!j) return Promise.reject(new Error('That task is gone.'));
+    var d = {}; Object.keys(j).forEach(function (k) { d[k] = j[k]; }); Object.keys(patch).forEach(function (k) { d[k] = patch[k]; });
+    d.updated = new Date().toISOString();
+    return sb.from(T).update({ data: d, updated_at: d.updated }).eq('col', 'jobs').eq('id', id).then(function (r) { if (r.error) throw r.error; jobs[id] = d; jobPing(); });
+  }
+  var tasks = {
+    list: jobList,
+    worker: function () { return worker; },
+    on: function (cb) { jobW.push(cb); if (uid) loadJobs().catch(function () { }); return function () { jobW = jobW.filter(function (x) { return x !== cb; }); }; },
+    add: function (text, project) {
+      if (!uid) return Promise.reject(new Error('Sign in first.'));
+      var id = 'jb-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), now = new Date().toISOString();
+      var d = { text: String(text).trim().slice(0, 500), status: 'queued', created: now, updated: now, result: '', links: [], src: 'jarvis' };
+      if (project) d.project = String(project).slice(0, 40);
+      return sb.from(T).insert({ owner: uid, col: 'jobs', id: id, data: d, updated_at: now }).then(function (r) { if (r.error) throw r.error; jobs[id] = d; jobPing(); return id; });
+    },
+    approve: function (id) { return jobSet(id, { status: 'approved', approvedAt: new Date().toISOString() }); },
+    decline: function (id) { return jobSet(id, { status: 'failed', result: 'declined' }); },
+    restore: function (id, status, result) { return jobSet(id, { status: status, result: result || '' }); },
+    del: function (id) { return sb.from(T).delete().eq('col', 'jobs').eq('id', id).then(function (r) { if (r.error) throw r.error; delete jobs[id]; jobPing(); }); }
+  };
+
   function live() {
     if (chan) sb.removeChannel(chan);
     chan = sb.channel('jarvis-' + uid).on('postgres_changes', { event: '*', schema: 'public', table: T, filter: 'owner=eq.' + uid }, function (p) {
@@ -124,13 +166,15 @@
         if (row.id === 'groups') pushBiz(); if (row.id === 'profile') takeProfile(row.data);
         emit(row.id); return;
       }
+      if (row.col === 'jobs') { if (p.eventType === 'DELETE') delete jobs[row.id]; else if (plain(row.data)) jobs[row.id] = row.data; jobPing(); return; }
+      if (row.col === 'settings' && row.id === 'worker') { worker = p.eventType === 'DELETE' ? null : row.data; jobPing(); return; }
       if (hub[row.col]) {
         if (p.eventType === 'DELETE' || (row.col === 'items' && row.data && row.data.done)) delete hub[row.col][row.id]; else hub[row.col][row.id] = row.data;
         pushBiz();
       }
     }).subscribe();
   }
-  document.addEventListener('visibilitychange', function () { if (uid && document.visibilityState === 'visible') { loadHub().catch(function () { }); if (chan && chan.state !== 'joined') live(); } });
+  document.addEventListener('visibilitychange', function () { if (uid && document.visibilityState === 'visible') { loadHub().catch(function () { }); loadJobs().catch(function () { }); if (chan && chan.state !== 'joined') live(); } });
 
   var db = {
     doc: function (path) {
@@ -192,7 +236,7 @@
     var first = !uid; uid = s.user.id; try { localStorage.removeItem('jt.local'); } catch (e) { } if (gate && mode !== 'new') gate.hidden = true;
     if (!first) return;
     var open = function () {
-      live();
+      live(); loadJobs().catch(function () { });
       sb.from(T).select('id,data').eq('col', 'jarvis').in('id', ['groups', 'profile', 'reminders']).then(function (r) {
         (r.data || []).forEach(function (x) { rows[x.id] = x.data; });
         if (rows.profile) takeProfile(rows.profile);
@@ -300,6 +344,7 @@
       if (act === 'next') return J.say('What’s next?');
       if (act === 'night') return J.say('Night log');
       if (act === 'water') return ask('Log a glass of water?', 'Drank a glass of water');
+      if (act === 'tasks') { var el = document.getElementById('jtk'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
       if (act === 'biz') { if (location.hash !== '#ventures') location.hash = 'ventures'; if (window.JBIZ) JBIZ.open('clients'); }
     });
   }
@@ -342,7 +387,7 @@
   function rewrite() { clearTimeout(rwT); rwT = setTimeout(writeReminders, 1500); }
 
   window.JRT = { schedule: schedule, alerts: alerts, toast: toast, rewrite: rewrite, signedIn: function () { return !!uid; },
-    hub: { prices: prices, night: night, addItem: addItem, delItem: delItem, ours: ours },
+    hub: { prices: prices, night: night, addItem: addItem, delItem: delItem, ours: ours, projects: function () { return Object.keys(hub.projects).map(function (k) { return { id: k, n: String((hub.projects[k] || {}).name || k).slice(0, 40) }; }).sort(function (a, b) { return a.n.localeCompare(b.n); }); } }, tasks: tasks,
     ready: function () { urlActions(); if (uid) writeReminders(); }, signOut: function () { if (sb) sb.auth.signOut(); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

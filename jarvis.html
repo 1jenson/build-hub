@@ -533,6 +533,7 @@ html,body{margin:0;background:#05060c}body{overscroll-behavior-y:none}
 </script>
 <script src="jarvis-rt.js"></script>
 <script src="jarvis-biz.js"></script>
+<script src="jarvis-tasks.js"></script>
 <script>if('serviceWorker' in navigator)addEventListener('load',function(){navigator.serviceWorker.register('sw.js')});</script>
 </head>
 <body>
@@ -1610,6 +1611,7 @@ function local(t) {
   if (/^(stop|quiet|shush|be quiet|enough)$/.test(l)) { stopSpeak(); A.set({ said: 'Quiet.', phase: 'idle' }); return true; }
   if (/^undo\b/.test(l)) return undo();
   { const r = window.JBIZ && JBIZ.local(l, t); if (r) return r; }
+  { const r = window.JTASK && JTASK.local(l, t); if (r) return r; }
   if (/\b(brief me|briefing|what.?s my day|run me through|how.?s my day|what have i got)\b/.test(l)) return brief();
   if (/^(what time is it|what.?s the time|time)$/.test(l)) return 'It is ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + '.';
   { const r = dayLocal(l); if (r) return r; }
@@ -1670,7 +1672,7 @@ async function think(text) {
     reply(e && e.text ? e.text : why(e));
   }
 }
-function offer(text, lead) { A.set({ pending: { kind: 'local', q: 'Add “' + text + '” to your to-dos?', fn: () => ACT.todo(text) } }); reply((lead ? lead + ' ' : '') + 'Shall I put that on your to-dos?'); }
+function offer(text, lead) { if (window.JTASK && JTASK.ok()) return JTASK.offer(text, lead); A.set({ pending: { kind: 'local', q: 'Add “' + text + '” to your to-dos?', fn: () => ACT.todo(text) } }); reply((lead ? lead + ' ' : '') + 'Shall I put that on your to-dos?'); }
 function say(text) {
   text = (text || '').trim().slice(0, 600); if (!text) return; stopSpeak(); if (A.ctl) { A.ctl.abort(); A.ctl = null; }
   clearTimeout(A.tmr); A.set({ heard: text, note: '', link: null, said: '' });
@@ -2397,7 +2399,7 @@ class NextUp extends PComponent {
   componentDidMount() { this.i = setInterval(() => this.forceUpdate(), 20000); } componentWillUnmount() { clearInterval(this.i); }
   render() { const b = blockNow(); return html`<div class="rd ar a1"><span class="s">${b.on ? 'On now' : 'Next up'}</span><b class="rt">${b.t}</b><span class="m">${b.on ? dur(b.left) + ' left' : 'in ' + dur(b.left)}</span></div>`; }
 }
-class JobsRead extends Live { render() { const w = A.jobs.filter(j => j.st === 'working' || j.st === 'queued').length, r = A.jobs.filter(j => j.st === 'ready').length, d = A.jobs.filter(j => j.st === 'done').length; return html`<div class="rd ar a4"><span class="s">Claude</span><b class="rt">${w ? w + ' working' : r ? r + ' to hand over' : 'All clear'}</b><span class="m">${d} finished</span></div>`; } }
+class JobsRead extends Live { render() { if (window.JTASK) return JTASK.chip(); const w = A.jobs.filter(j => j.st === 'working' || j.st === 'queued').length, r = A.jobs.filter(j => j.st === 'ready').length, d = A.jobs.filter(j => j.st === 'done').length; return html`<div class="rd ar a4"><span class="s">Claude</span><b class="rt">${w ? w + ' working' : r ? r + ' to hand over' : 'All clear'}</b><span class="m">${d} finished</span></div>`; } }
 class CoreBtn extends Live { render() { return html`<button class="corebtn" id="core-talk" onClick=${A.toggleTalk} aria-label=${A.phase === 'idle' ? 'Talk to JARVIS' : micTxt()}></button>`; } }
 
 class Pending extends Live {
@@ -2427,6 +2429,7 @@ class TalkPanel extends Live {
 }
 class Jobs extends Live {
   render() {
+    if (window.JTASK) return JTASK.panel();
     const L = { queued: 'In line', working: 'Working', done: 'Done', ready: 'Ready' };
     return html`<section class="p c4 p4 jobs"><div class="row sb"><h2 class="t">Claude jobs</h2><span class="m">${A.jobs.length}</span></div>
     <div class="col jl">${A.jobs.map(j => html`<div class="job" key=${j.id}><div class="row sb" style="align-items:flex-start"><span class="gr">${j.t}</span><span class=${'tag ' + j.st}>${L[j.st]}</span></div>
