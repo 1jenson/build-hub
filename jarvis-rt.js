@@ -4,6 +4,9 @@
    No personal data lives in this file: labels and business groups come from the signed-in user's private rows. */
 (function () {
   var CFG = window.BH_CFG || {};
+  /* WHOOP sends the browser back as #whoop-connected or #whoop-error: note it, then open the Body page */
+  var whoopBack = (/^#whoop-(connected|error)$/.exec(location.hash) || [])[1] || '';
+  if (whoopBack) try { history.replaceState(null, '', location.pathname + location.search + '#body'); } catch (e) { }
   var ready = !!(CFG.url && CFG.key && window.supabase);
   var sb = ready ? window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'bh.auth', detectSessionInUrl: true } }) : null;
   var T = 'hub_docs', uid = null, t0 = Date.now();
@@ -157,6 +160,40 @@
     del: function (id) { return sb.from(T).delete().eq('col', 'jobs').eq('id', id).then(function (r) { if (r.error) throw r.error; delete jobs[id]; jobPing(); }); }
   };
 
+  /* ---------- WHOOP: rows in col "whoop" ("latest" and "day-YYYY-MM-DD"), written only by the whoop edge function ---------- */
+  var whoop = {}, whoopW = [];
+  function whoopPing() { whoopW.forEach(function (cb) { try { cb(); } catch (e) { console.error(e); } }); }
+  function loadWhoop() {
+    if (!uid) return Promise.resolve();
+    return sb.from(T).select('id,data').eq('col', 'whoop').order('id', { ascending: false }).limit(40).then(function (r) {
+      if (r.error) throw r.error;
+      whoop = {}; (r.data || []).forEach(function (x) { if (plain(x.data)) whoop[x.id] = x.data; });
+      whoopPing();
+    });
+  }
+  function whoopCall(route) {
+    var no = { ok: false, status: 'signed_out', message: 'Sign in first.' };
+    if (!sb || !uid) return Promise.resolve(no);
+    return sb.auth.getSession().then(function (r) {
+      var s = r.data && r.data.session; if (!s) return no;
+      return fetch(CFG.url + '/functions/v1/whoop/' + route, { method: 'POST', headers: { Authorization: 'Bearer ' + s.access_token, apikey: CFG.key, 'Content-Type': 'application/json' }, body: '{}' })
+        .then(function (res) { return res.json().catch(function () { return { ok: false, status: 'error' }; }); });
+    }).catch(function () { return { ok: false, status: 'offline', message: 'Could not reach the server. Check the connection.' }; });
+  }
+  var whoopApi = {
+    latest: function () { return whoop.latest || null; },
+    days: function (n) { return Object.keys(whoop).filter(function (k) { return k.indexOf('day-') === 0; }).sort().slice(-(n || 14)).map(function (k) { return whoop[k]; }); },
+    on: function (cb) { whoopW.push(cb); return function () { whoopW = whoopW.filter(function (x) { return x !== cb; }); }; },
+    start: function () {
+      return whoopCall('start').then(function (d) {
+        if (d && d.ok && /^https:\/\/api\.prod\.whoop\.com\//.test(d.url || '')) { location.assign(d.url); return d; }
+        toast((d && d.message) || 'WHOOP could not start. Try again in a minute.'); return d || {};
+      });
+    },
+    sync: function () { return whoopCall('sync').then(function (d) { return loadWhoop().catch(function () { }).then(function () { return d; }); }); },
+    disconnect: function () { return whoopCall('disconnect').then(function (d) { if (d && d.ok) { whoop = {}; whoopPing(); } return d || {}; }); }
+  };
+
   function live() {
     if (chan) sb.removeChannel(chan);
     chan = sb.channel('jarvis-' + uid).on('postgres_changes', { event: '*', schema: 'public', table: T, filter: 'owner=eq.' + uid }, function (p) {
@@ -166,6 +203,7 @@
         if (row.id === 'groups') pushBiz(); if (row.id === 'profile') takeProfile(row.data);
         emit(row.id); return;
       }
+      if (row.col === 'whoop') { if (p.eventType === 'DELETE') delete whoop[row.id]; else if (plain(row.data)) whoop[row.id] = row.data; whoopPing(); return; }
       if (row.col === 'jobs') { if (p.eventType === 'DELETE') delete jobs[row.id]; else if (plain(row.data)) jobs[row.id] = row.data; jobPing(); return; }
       if (row.col === 'settings' && row.id === 'worker') { worker = p.eventType === 'DELETE' ? null : row.data; jobPing(); return; }
       if (hub[row.col]) {
@@ -174,7 +212,7 @@
       }
     }).subscribe();
   }
-  document.addEventListener('visibilitychange', function () { if (uid && document.visibilityState === 'visible') { loadHub().catch(function () { }); loadJobs().catch(function () { }); if (chan && chan.state !== 'joined') live(); } });
+  document.addEventListener('visibilitychange', function () { if (uid && document.visibilityState === 'visible') { loadHub().catch(function () { }); loadJobs().catch(function () { }); loadWhoop().catch(function () { }); if (chan && chan.state !== 'joined') live(); } });
 
   var db = {
     doc: function (path) {
@@ -236,7 +274,7 @@
     var first = !uid; uid = s.user.id; try { localStorage.removeItem('jt.local'); } catch (e) { } if (gate && mode !== 'new') gate.hidden = true;
     if (!first) return;
     var open = function () {
-      live(); loadJobs().catch(function () { });
+      live(); loadJobs().catch(function () { }); loadWhoop().catch(function () { });
       sb.from(T).select('id,data').eq('col', 'jarvis').in('id', ['groups', 'profile', 'reminders']).then(function (r) {
         (r.data || []).forEach(function (x) { rows[x.id] = x.data; });
         if (rows.profile) takeProfile(rows.profile);
@@ -246,6 +284,7 @@
     if (window.BH_lock) BH_lock.after(open); else open();
   }
   function start() {
+    if (whoopBack) setTimeout(function () { toast(whoopBack === 'connected' ? 'WHOOP connected. Your numbers are on the Body page.' : 'WHOOP did not connect. Try Connect WHOOP again on the Body page.'); }, 600);
     if (!ready) return showGate();
     sb.auth.onAuthStateChange(function (ev, s) {
       if (ev === 'PASSWORD_RECOVERY') showGate('new');
@@ -387,7 +426,7 @@
   function rewrite() { clearTimeout(rwT); rwT = setTimeout(writeReminders, 1500); }
 
   window.JRT = { schedule: schedule, alerts: alerts, toast: toast, rewrite: rewrite, signedIn: function () { return !!uid; },
-    hub: { prices: prices, night: night, addItem: addItem, delItem: delItem, ours: ours, projects: function () { return Object.keys(hub.projects).map(function (k) { return { id: k, n: String((hub.projects[k] || {}).name || k).slice(0, 40) }; }).sort(function (a, b) { return a.n.localeCompare(b.n); }); } }, tasks: tasks,
+    hub: { prices: prices, night: night, addItem: addItem, delItem: delItem, ours: ours, projects: function () { return Object.keys(hub.projects).map(function (k) { return { id: k, n: String((hub.projects[k] || {}).name || k).slice(0, 40) }; }).sort(function (a, b) { return a.n.localeCompare(b.n); }); } }, tasks: tasks, whoop: whoopApi,
     ready: function () { urlActions(); if (uid) writeReminders(); }, signOut: function () { if (sb) sb.auth.signOut(); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
