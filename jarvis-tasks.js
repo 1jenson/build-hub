@@ -181,6 +181,9 @@
   window.JTASK = {
     panel: function () { return setup() ? H.html`<${H.Panel}/>` : null; },
     chip: function () { return setup() ? H.html`<${H.Chip}/>` : null; },
-    local: local, offer: offer, ok: ok, status: status, add: add
+    local: local, offer: offer, ok: ok, status: status, add: add,
+    /* tasks waiting for the owner's OK, for the home page's "Waiting on you" card */
+    waiting: function () { return ok() ? list().filter(function (j) { return j.status === 'needs_ok'; }).map(function (j) { return { t: j.proposal || j.text, y: function () { approve(j); }, x: function () { decline(j); } }; }) : []; },
+    watch: function (f) { subs.push(f); hook(); return function () { subs = subs.filter(function (x) { return x !== f; }); }; }
   };
 })();
